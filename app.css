@@ -1,4 +1,4 @@
-/* Handball Scoring App 1.5.0-test */
+/* Handball Scoring App 1.5.0-test.2 */
 /* Layout: one-screen match console. Court on the left is the input surface (tap = throw position),
    a control rail on the right holds shooter, goal zone and the result buttons. Stacks on phones. */
 :root{
@@ -654,6 +654,11 @@ td .go{color:var(--ink-3);font-size:13px}
 }
 @media (max-width:1100px){ .seg button .kn{max-width:6.5em} .game-btn{max-width:170px} .bar .seg[role="tablist"] button{padding:0 7px} }
 @media (max-width:1050px){ .game-btn{max-width:158px} }
+.rv-meta{flex:1 1 auto;flex-basis:auto}
+.rv-clipsel{flex:1 1 300px;min-width:0;display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;color:var(--ink-3)}
+.rv-clipsel select{font:600 14px var(--f-ui);min-height:34px;border-radius:8px;border:1px solid var(--line);background:var(--surface-2);color:var(--ink);padding:0 8px;min-width:0;width:100%;flex:1 1 auto}
+.rv-hand{white-space:nowrap;flex:none;font-size:12px;font-weight:700;color:var(--ink);background:var(--accent-soft);border-radius:6px;padding:2px 7px}
+.rv-noclip li .linkbtn{margin-left:auto}
 /* ---------- Abgleich über GitHub ---------- */
 .sdot.gh-ok{background:var(--save)}
 .sdot.gh-run,.sdot.gh-wait{background:var(--accent)}

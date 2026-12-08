@@ -1,4 +1,4 @@
-/* Handball Scoring App 1.5.0-test */
+/* Handball Scoring App 1.5.0-test.2 */
 (function(){
 'use strict';
 
@@ -8,7 +8,7 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp
 const clone = o => JSON.parse(JSON.stringify(o));
 const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const PCT = ' %';
-const APP_VERSION = '1.5.0-test';
+const APP_VERSION = '1.5.0-test.2';
 // Inside claude.ai the viewer provides cloud storage; as a stand-alone web app everything stays on the device.
 const IN_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
 const LOCAL_STATE = IN_CLAUDE ? 'local' : 'device';
@@ -137,6 +137,7 @@ function normGame(g){
     roster: [...new Set([...(Array.isArray(g.roster) ? g.roster : []), ...Object.keys(normPlayers(g.players))].map(Number).filter(n => Number.isInteger(n) && n >= 0 && n <= 99))].sort((a,b)=>a-b),
     players: normPlayers(g.players),
     xs: Array.isArray(g.xs) ? g.xs.filter(x => typeof x === 'string').slice(-500) : [],
+    cx: Array.isArray(g.cx) ? [...new Set(g.cx.filter(x => typeof x === 'string' && x).map(x => x.slice(0, 200)))].slice(-300) : [],
     half: g.half === 2 ? 2 : 1, keeperId: g.keeperId == null ? null : String(g.keeperId),
     shots, created: +g.created || 0, updated: +g.updated || 0, example: !!g.example
   };
@@ -1851,32 +1852,38 @@ function byNr(g){
   return m;
 }
 function rvMatch(g){
-  const R = {link: new Map(), loose: [], noClip: [], names: [], pi: new Map()};
+  const R = {link: new Map(), loose: [], noClip: [], names: [], pi: new Map(), ignored: []};
   const nrs = byNr(g);
   for (const [n, l] of nrs) l.forEach((s, i) => R.pi.set(s.id, {i: i + 1, of: l.length}));
   if (S.rv.gid !== g.id || !S.rv.files.size){ R.noClip = g.shots.slice(); return R; }
   const nameNr = playerKeys(g);
   const taken = new Set();
-  for (const s of g.shots) if (s.clip){ const f = S.rv.files.get(s.clip.toLowerCase()); if (f && !taken.has(f.name)){ R.link.set(s.id, {f, manual: true}); taken.add(f.name); } }
+  // set by hand (kept with the game): a file, or "-" = this shot has no clip
+  for (const s of g.shots) if (s.clip && s.clip !== '-'){ const f = S.rv.files.get(s.clip.toLowerCase()); if (f && !taken.has(f.name)){ R.link.set(s.id, {f, manual: true}); taken.add(f.name); } }
+  const ign = new Set((g.cx || []).map(n => n.toLowerCase()));
   const parsed = [...S.rv.files.values()].sort((a, b) => a.name.localeCompare(b.name, 'de', {numeric: true})).map(f => Object.assign(parseClip(f.name), {f}));
+  const skipped = new Map();                               // ignored clips per name: later numbers move down
+  for (const c of parsed) if (c.ok && ign.has(c.f.name.toLowerCase())){ if (!skipped.has(c.key)) skipped.set(c.key, []); skipped.get(c.key).push(c.idx); }
   for (const c of parsed){
+    if (ign.has(c.f.name.toLowerCase())){ R.ignored.push(c); continue; }
     if (taken.has(c.f.name)) continue;
     if (!c.ok){ R.loose.push({c, why: c.why}); continue; }
     const nr = c.nr != null ? c.nr : nameNr.get(c.key);
     if (nr == null){ R.loose.push({c, why: `„${c.name}“ ist noch keiner Rückennummer zugeordnet`}); continue; }
-    const l = nrs.get(nr) || [], s = l[c.idx - 1];
-    if (!s){ R.loose.push({c, why: l.length ? `#${nr} hat nur ${l.length} Würfe` : `#${nr} hat keine Würfe in diesem Spiel`}); continue; }
-    if (R.link.has(s.id)){ R.loose.push({c, why: `Wurf ${c.idx} von #${nr} hat schon einen Clip`}); continue; }
+    const l = (nrs.get(nr) || []).filter(s => s.clip !== '-');            // shots marked "kein Clip" are not counted
+    const k = c.idx - (skipped.get(c.key) || []).filter(i => i < c.idx).length, s = l[k - 1];
+    if (!s){ R.loose.push({c, why: l.length ? `#${nr} hat nur ${l.length} Würfe mit Clip` : `#${nr} hat keine Würfe in diesem Spiel`}); continue; }
+    if (R.link.has(s.id) || s.clip){ R.loose.push({c, why: `Wurf ${(R.pi.get(s.id) || {}).i || k} von #${nr} hat schon einen Clip`}); continue; }
     R.link.set(s.id, {f: c.f, manual: false}); taken.add(c.f.name);
   }
   R.noClip = [...g.shots].sort((a, b) => a.t - b.t).filter(s => !R.link.has(s.id));
   const nm = new Map();
   for (const c of parsed){
-    if (!c.ok) continue;
+    if (!c.ok || ign.has(c.f.name.toLowerCase())) continue;
     const e = nm.get(c.key) || {key: c.key, name: c.name, clips: 0, nr: c.nr != null ? c.nr : nameNr.has(c.key) ? nameNr.get(c.key) : null, fromFile: c.nr != null, kader: c.nr == null && nameNr.has(c.key)};
     e.clips++; nm.set(c.key, e);
   }
-  R.names = [...nm.values()].map(e => Object.assign(e, {shots: e.nr != null ? (nrs.get(e.nr) || []).length : 0}));
+  R.names = [...nm.values()].map(e => Object.assign(e, {shots: e.nr != null ? (nrs.get(e.nr) || []).filter(s => s.clip !== '-').length : 0}));
   return R;
 }
 // names without a jersey number: take the one free number whose shot count equals the clip count
@@ -1889,6 +1896,51 @@ function rvAutoNames(g){
     if (cand.length === 1 && !open.some(o => o !== e && o.clips === e.clips)){ setPlayer(g, cand[0], e.name, '', true); S.rv.auto.add(e.key); free = free.filter(n => n !== cand[0]); changed = true; }
   }
   if (changed) saveGame(g);
+}
+const FSA = typeof window.showDirectoryPicker === 'function';
+const FDB = 'hbsa-test:v1:folders';
+function fdb(){ return new Promise((res, rej) => { if (!window.indexedDB) return rej(new Error('no indexedDB')); const q = indexedDB.open(FDB, 1); q.onupgradeneeded = () => q.result.createObjectStore('h'); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }); }
+async function fdbGet(k){ try { const db = await fdb(); return await new Promise((res, rej) => { const q = db.transaction('h').objectStore('h').get(k); q.onsuccess = () => res(q.result || null); q.onerror = () => rej(q.error); }); } catch (e){ return null; } }
+async function fdbSet(k, v){ try { const db = await fdb(); await new Promise((res, rej) => { const t = db.transaction('h', 'readwrite'), st = t.objectStore('h'); if (v == null) st.delete(k); else st.put(v, k); t.oncomplete = res; t.onerror = () => rej(t.error); t.onabort = () => rej(t.error); }); return true; } catch (e){ return false; } }
+async function readDir(dir, depth){
+  const out = [];
+  for await (const h of dir.values()){
+    if (h.kind === 'file'){ if (VEXT.test(h.name)) out.push(await h.getFile()); }
+    else if (h.kind === 'directory' && depth < 2) out.push(...await readDir(h, depth + 1));
+  }
+  return out;
+}
+async function openHandle(h, ask){   // ask: the user clicked, so the browser may show its permission question
+  const g = cur(); if (!g) return false;
+  try {
+    let p = h.queryPermission ? await h.queryPermission({mode: 'read'}) : 'granted';
+    if (p !== 'granted' && ask && h.requestPermission) p = await h.requestPermission({mode: 'read'});
+    if (p !== 'granted'){ S.rv.saved = h; renderMain(); return false; }
+    const files = await readDir(h, 0);
+    if (cur() !== g) return false;
+    S.rv.saved = h; rvSetFiles(files, h.name);
+    await fdbSet(g.id, h);
+    return true;
+  } catch (e){
+    S.rv.saved = null; fdbSet(g.id, null); renderMain();
+    toast('Ordner nicht mehr gefunden – bitte neu wählen');
+    return false;
+  }
+}
+async function pickDir(){
+  let h;
+  try { h = await window.showDirectoryPicker({id: 'wurfbild-clips', mode: 'read'}); }
+  catch (e){ if (e && e.name === 'AbortError') return; const i = $('#rv-dir'); if (i){ i.value = ''; i.click(); } return; }   // not allowed here: plain folder choice
+  await openHandle(h, true);
+}
+function rvCheckSaved(g){   // once per game: a folder chosen earlier opens by itself, or with one click
+  if (!FSA || S.rv.checked === g.id) return;
+  S.rv.checked = g.id; S.rv.saved = null;
+  fdbGet(g.id).then(h => {
+    if (!h || cur() !== g || (S.rv.gid === g.id && S.rv.files.size)) return;
+    S.rv.saved = h;
+    (h.queryPermission ? h.queryPermission({mode: 'read'}) : Promise.resolve('prompt')).then(p => { if (p === 'granted') openHandle(h, false); else renderMain(); }, () => renderMain());
+  });
 }
 function rvSetFiles(list, label){
   const v = $('#rv-vid'); if (v){ v.pause(); v.removeAttribute('src'); v.dataset.src = ''; v.load(); }   // let go of the old file before it is released
@@ -1954,6 +2006,7 @@ function renderReview(g){
     v.addEventListener('error', () => { if (!v.getAttribute('src')) return; const m = $('#rv-vmsg'); m.dataset.err = v.dataset.src; m.hidden = false; m.innerHTML = '<b>Clip lässt sich nicht abspielen</b><span>Das Videoformat wird von diesem Browser nicht unterstützt. Am sichersten: Clips als MP4 (H.264) exportieren.</span>'; });
   }
   if (S.rv.gid && S.rv.gid !== g.id){ S.rv.files = new Map(); S.rv.gid = null; }
+  rvCheckSaved(g);
   const M = rvMatch(g); S.rv.M = M;
   const list = rvList(g, M);
   if (!list.some(s => s.id === S.rv.cur)) S.rv.cur = list.length ? list[0].id : null;
@@ -1967,13 +2020,18 @@ function renderReview(g){
   rvVideo(M, s);
   if (S.rv.reveal){ S.rv.reveal = false; const r = main.querySelector('.rv-row.on'); if (r) r.scrollIntoView({block: 'nearest'}); }
 }
+const keepNote = () => FSA ? 'Chrome und Edge merken sich den Ordner für dieses Spiel.' : 'In diesem Browser wählst du den Ordner nach jedem Neustart neu. Chrome oder Edge merken ihn sich.';
 function rvClipsHTML(g, M){
   const n = S.rv.gid === g.id ? S.rv.files.size : 0;
+  if (!n && S.rv.saved) return `<div class="hrow"><h3>Clips</h3></div>
+    <p class="muted">Ordner „${esc(S.rv.saved.name)}“ ist für dieses Spiel gemerkt.</p>
+    <div class="rv-btns"><button class="btn primary" data-act="rvreopen">Ordner öffnen</button><button class="btn ghost" data-act="rvdir">Anderer Ordner</button></div>
+    <p class="fine">Der Browser fragt einmal nach der Erlaubnis, den Ordner zu lesen. Deine Korrekturen sind mit dem Spiel gespeichert.</p>`;
   if (!n) return `<div class="hrow"><h3>Clips</h3></div>
     <p class="muted">Ordner mit den Clips dieses Spiels wählen. Die Videos bleiben auf deinem Rechner, nichts wird hochgeladen.</p>
     <div class="rv-btns"><button class="btn primary" data-act="rvdir">Ordner wählen</button><button class="btn ghost" data-act="rvfiles">Dateien wählen</button></div>
     ${RV_SAMPLE ? '<button class="btn wide" data-act="rvdemo">Beispiel-Clips laden</button>' : ''}
-    <p class="fine">Oder den Ordner hierher ziehen. „Meier_3.mp4“ heißt: 3. Wurf der Spielerin Meier.</p>`;
+    <p class="fine">Oder den Ordner hierher ziehen. „Meier_3.mp4“ heißt: 3. Wurf der Spielerin Meier. ${keepNote()}</p>`;
   const tot = g.shots.length, k = M.link.size, warn = [];
   if (M.loose.length) warn.push(`${M.loose.length} ${M.loose.length === 1 ? 'Clip' : 'Clips'} ohne Wurf`);
   const au = M.names.filter(e => S.rv.auto.has(e.key)).length;
@@ -1984,7 +2042,8 @@ function rvClipsHTML(g, M){
     <div class="rv-meter" role="img" aria-label="${k} von ${tot} Würfen mit Clip"><span style="width:${tot ? Math.round(100 * k / tot) : 0}%"></span></div>
     <p class="rv-stat"><b>${k}</b> von ${tot} Würfen mit Clip${M.noClip.length ? ` · ${M.noClip.length} ohne` : ''}</p>
     ${warn.length ? `<p class="rv-warn">${warn.join(' · ')}</p>` : ''}
-    <button class="btn ${warn.length || M.noClip.length ? 'primary' : 'ghost'} wide" data-act="rvmap">Zuordnung prüfen</button>`;
+    <button class="btn ${warn.length || M.noClip.length ? 'primary' : 'ghost'} wide" data-act="rvmap">Zuordnung prüfen</button>
+    <p class="fine" style="margin:8px 0 0">${S.rv.saved && S.rv.saved.name === S.rv.folder ? 'Ordner für dieses Spiel gemerkt. ' : ''}Korrekturen werden mit dem Spiel gespeichert.</p>`;
 }
 function rvFiltHTML(g, M, list){
   const f = S.rv.f, nrs = byNr(g);
@@ -2016,7 +2075,21 @@ function rvHeadHTML(g, M, s){
   const meta = [where(s), s.h + '. Halbzeit', 'Torfrau ' + kLabel(s.k), s.gs && 'Gegenstoß', s.ev && '1vs1', s.sh && 'Schlag-Hüftwurf', clock(s.t)].filter(Boolean);
   return `<div class="rv-t"><h2>${esc(pFull(g, s.n))}</h2><span class="rv-sub">${pi ? `Wurf ${pi.i} von ${pi.of} · ` : ''}${ZONES[s.z].name}</span></div>
     <span class="rv-res ${s.r}">${RES[s.r]}</span>
-    <div class="rv-meta">${meta.map(t => `<span>${esc(t)}</span>`).join('')}${l ? `<span class="rv-file" title="Clip-Datei">${esc(l.f.name)}${l.manual ? ' · von Hand' : ''}</span>` : ''}</div>`;
+    <div class="rv-meta">${meta.map(t => `<span>${esc(t)}</span>`).join('')}</div>
+    ${rvClipCtl(g, M, s)}`;
+}
+function rvClipCtl(g, M, s){
+  if (!S.rv.files.size || S.rv.gid !== g.id) return '';
+  const l = M.link.get(s.id), cur = s.clip || '', owner = new Map();
+  for (const [sid, x] of M.link) owner.set(x.f.name, sid);
+  const label = sid => { const o = g.shots.find(x => x.id === sid), pi = M.pi.get(sid); return o ? `${pShort(g, o.n)}${pi ? ' Wurf ' + pi.i : ''}` : ''; };
+  const files = [...S.rv.files.values()].map(f => f.name).sort((a, b) => a.localeCompare(b, 'de', {numeric: true}));
+  const opt = (v, t) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(t)}</option>`;
+  return `<div class="rv-clipsel"><label for="rvc-sel">Clip</label><select id="rvc-sel" data-rvc="${esc(s.id)}">
+      ${opt('', l && !l.manual ? 'Automatisch: ' + l.f.name : 'Automatisch (keiner gefunden)')}
+      ${opt('-', 'Kein Clip – beim Zählen überspringen')}
+      ${files.map(n => { const o = owner.get(n); return opt(n, n + (o && o !== s.id ? ' · jetzt bei ' + label(o) : '')); }).join('')}
+    </select>${cur ? `<span class="rv-hand">${cur === '-' ? 'ohne Clip, von Hand' : 'von Hand gewählt'}</span>` : ''}</div>`;
 }
 function rvCtrlHTML(list, s){
   const i = s ? list.findIndex(x => x.id === s.id) : -1;
@@ -2043,9 +2116,12 @@ function rvVideo(M, s){
   if (url){ if (msg.dataset.err !== url){ msg.hidden = true; delete msg.dataset.err; } }
   else {
     msg.hidden = false;
-    msg.innerHTML = !S.rv.files.size
+    msg.innerHTML = !S.rv.files.size && S.rv.saved
+      ? `<b>Ordner „${esc(S.rv.saved.name)}“</b><span>Für dieses Spiel gemerkt. Ein Klick, dann sind alle Clips wieder da – mit deinen Korrekturen.</span><div class="rv-btns"><button class="btn" data-act="rvreopen">Ordner öffnen</button></div>`
+      : !S.rv.files.size
       ? `<b>Clips verknüpfen</b><span>Wähle den Ordner mit den Clips dieses Spiels. Die Zuordnung zu den Würfen passiert automatisch über die Dateinamen.</span><div class="rv-btns"><button class="btn" data-act="rvdir">Ordner wählen</button>${RV_SAMPLE ? '<button class="btn ghost" data-act="rvdemo">Beispiel-Clips laden</button>' : ''}</div>`
-      : s ? `<b>Kein Clip für diesen Wurf</b><span>Im Ordner gibt es keine Datei, die zu ${esc(who(cur(), s))} passt.</span><button class="btn" data-act="rvmap">Zuordnung prüfen</button>` : '';
+      : s && s.clip === '-' ? `<b>Ohne Clip</b><span>Für diesen Wurf hast du „Kein Clip“ gewählt. Ändern kannst du das oben bei „Clip“.</span>`
+      : s ? `<b>Kein Clip für diesen Wurf</b><span>Im Ordner gibt es keine Datei, die zu ${esc(who(cur(), s))} passt. Wähle oben bei „Clip“ die richtige Datei.</span><button class="btn" data-act="rvmap">Zuordnung prüfen</button>` : '';
   }
   if (url && S.rv.play){ S.rv.play = false; const p = v.play(); if (p && p.catch) p.catch(() => {}); }
 }
@@ -2071,7 +2147,7 @@ function rvMapHTML(){
     return `<tr><td><b>${esc(e.name)}</b></td><td class="rv-n">${e.clips}</td><td>${sel}</td><td>${st}</td></tr>`;
   }).join('');
   const shotOpt = all.map(s => { const pi = M.pi.get(s.id), l = M.link.get(s.id); return opt(s.id, `${who(g, s)}${pi ? ' · Wurf ' + pi.i : ''} · ${ZONES[s.z].s} · ${RES[s.r]}${l ? ' (hat Clip)' : ''}`, ''); }).join('');
-  const manual = g.shots.filter(s => s.clip).length;
+  const manual = g.shots.filter(s => s.clip).sort((a, b) => a.t - b.t);
   return `<div class="scrim" data-act="closesheet"></div>
   <aside class="sheet wide" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
     <div class="sheet-head"><div><h2 id="sheet-title">Zuordnung prüfen</h2><div class="sub">${esc(S.rv.folder || 'Clips')} · ${M.link.size} von ${g.shots.length} Würfen mit Clip</div></div><button class="btn primary" data-act="closesheet">Fertig</button></div>
@@ -2080,9 +2156,11 @@ function rvMapHTML(){
         <p class="fine" style="margin:0 0 8px">„Meier_3.mp4“ ist der 3. Wurf von Meier, gezählt in der Reihenfolge der Erfassung. Die Namen kommen aus dem Kader. Fehlt ein Name dort, wählst du hier die Nummer – der Name wird dann in den Kader übernommen. <button class="linkbtn" data-act="roster">Kader bearbeiten</button></p>
         ${M.names.length ? `<table class="rv-tbl"><thead><tr><th>Name</th><th class="rv-n">Clips</th><th>Rückennummer</th><th>Stand</th></tr></thead><tbody>${rows}</tbody></table>` : '<p class="muted">In den Dateinamen wurde kein Name mit Wurfnummer erkannt.</p>'}
       </section>
-      ${M.loose.length ? `<section class="card"><h3>Clips ohne Wurf (${M.loose.length})</h3><ul class="rv-loose">${M.loose.map(({c, why}) => `<li><div><b>${esc(c.f.name)}</b><small>${esc(why)}</small></div><select data-rva="${esc(c.f.name)}" aria-label="Wurf für ${esc(c.f.name)} wählen"><option value="">Wurf von Hand zuordnen …</option>${shotOpt}</select></li>`).join('')}</ul></section>` : ''}
+      ${M.loose.length ? `<section class="card"><h3>Clips ohne Wurf (${M.loose.length})</h3><ul class="rv-loose">${M.loose.map(({c, why}) => `<li><div><b>${esc(c.f.name)}</b><small>${esc(why)}</small></div><select data-rva="${esc(c.f.name)}" aria-label="Wurf für ${esc(c.f.name)} wählen"><option value="">Wurf von Hand zuordnen …</option><option value="__ign">Gehört zu keinem Wurf – ignorieren</option>${shotOpt}</select></li>`).join('')}</ul></section>` : ''}
+      ${M.ignored.length ? `<section class="card"><h3>Ignorierte Clips (${M.ignored.length})</h3><ul class="rv-noclip">${M.ignored.map(c => `<li><span>${esc(c.f.name)}</span><button class="linkbtn" data-act="rvunign" data-f="${esc(c.f.name)}">wieder berücksichtigen</button></li>`).join('')}</ul><p class="fine">Spätere Clips derselben Spielerin rücken dafür eine Nummer nach vorn.</p></section>` : ''}
       ${M.noClip.length ? `<section class="card"><h3>Würfe ohne Clip (${M.noClip.length})</h3><ul class="rv-noclip">${M.noClip.map(s => { const pi = M.pi.get(s.id); return `<li><span class="rd ${s.r}"></span>${esc(who(g, s))}${pi ? ` · Wurf ${pi.i} von ${pi.of}` : ''} · ${ZONES[s.z].name} · ${RES[s.r]}</li>`; }).join('')}</ul></section>` : ''}
-      ${manual ? `<section class="card"><h3>Von Hand zugeordnet (${manual})</h3><button class="btn ghost" data-act="rvclr">Alle von Hand gesetzten Clips lösen</button></section>` : ''}
+      ${manual.length ? `<section class="card"><h3>Von Hand korrigiert (${manual.length})</h3><ul class="rv-noclip">${manual.map(s => { const pi = M.pi.get(s.id); return `<li><span class="rd ${s.r}"></span><span>${esc(who(g, s))}${pi ? ` · Wurf ${pi.i}` : ''}: <b>${s.clip === '-' ? 'kein Clip' : esc(s.clip)}</b></span><button class="linkbtn" data-act="rvunset" data-id="${esc(s.id)}">auf automatisch</button></li>`; }).join('')}</ul>
+        <p class="fine">Diese Korrekturen sind mit dem Spiel gespeichert und gelten auch nach einem Neustart.</p><button class="btn ghost" data-act="rvclr">Alle auf automatisch zurücksetzen</button></section>` : ''}
     </div>
   </aside>`;
 }
@@ -2093,6 +2171,17 @@ function rvChange(el){
     const key = el.dataset.rvn, name = el.dataset.name;
     if (el.value !== '') setPlayer(g, +el.value, name, '', true);
     S.rv.auto.delete(key); saveGame(g); renderSheet(); renderMain(); return true;
+  }
+  if (el.dataset.rvc != null){   // clip of the shot in the head
+    const s = g.shots.find(x => x.id === el.dataset.rvc); if (!s) return true;
+    const v = el.value;
+    if (!v) delete s.clip;
+    else { if (v !== '-') for (const x of g.shots) if (x !== s && x.clip && x.clip.toLowerCase() === v.toLowerCase()) delete x.clip; s.clip = v; }
+    if (v && v !== '-' && g.cx) g.cx = g.cx.filter(n => n.toLowerCase() !== v.toLowerCase());
+    saveGame(g); renderMain(); toast(!v ? 'Clip wieder automatisch' : v === '-' ? 'Ohne Clip – gespeichert' : 'Clip gespeichert'); return true;
+  }
+  if (el.dataset.rva != null && el.value === '__ign'){
+    g.cx = [...new Set([...(g.cx || []), el.dataset.rva])]; saveGame(g); renderSheet(); renderMain(); toast('Clip wird ignoriert'); return true;
   }
   if (el.dataset.rva != null){
     const s = g.shots.find(x => x.id === el.value); if (!s) return true;
@@ -2108,7 +2197,8 @@ function rvChange(el){
 function rvAction(a, el){
   const g = cur();
   switch (a){
-    case 'rvdir': { const i = $('#rv-dir'); if (i){ i.value = ''; i.click(); } return true; }
+    case 'rvdir': if (FSA) pickDir(); else { const i = $('#rv-dir'); if (i){ i.value = ''; i.click(); } } return true;
+    case 'rvreopen': if (S.rv.saved) openHandle(S.rv.saved, true); return true;
     case 'rvfiles': { const i = $('#rv-files'); if (i){ i.value = ''; i.click(); } return true; }
     case 'rvdemo': if (RV_SAMPLE) rvSetFiles(RV_SAMPLE.map(n => ({name: n, url: 'clips/' + encodeURIComponent(n)})), 'Beispiel-Clips HC Musterstadt'); return true;
     case 'rvsel': S.rv.cur = el.dataset.id; S.rv.play = true; renderMain(); return true;
@@ -2119,6 +2209,8 @@ function rvAction(a, el){
     case 'rvr': S.rv.f.r = el.dataset.v; renderMain(); return true;
     case 'rvmap': S.sheet = true; S.edit = null; S.pic = null; S.roster = false; S.rvMap = true; sheet.dataset.mode = ''; renderSheet(); sheet.hidden = false; return true;
     case 'rvclr': if (g){ for (const s of g.shots) delete s.clip; saveGame(g); renderSheet(); renderMain(); } return true;
+    case 'rvunset': if (g){ const s = g.shots.find(x => x.id === el.dataset.id); if (s){ delete s.clip; saveGame(g); renderSheet(); renderMain(); } } return true;
+    case 'rvunign': if (g){ g.cx = (g.cx || []).filter(n => n !== el.dataset.f); saveGame(g); renderSheet(); renderMain(); } return true;
   }
   return false;
 }
@@ -2141,7 +2233,10 @@ document.addEventListener('drop', e => {
   const r = main.querySelector('.rev'); if (r) r.classList.remove('rv-drop');
   if (S.view !== 'review' || S.sheet || !e.dataTransfer) return;
   e.preventDefault();
-  filesFromDrop(e.dataTransfer).then(({files, label}) => { if (files.length) rvSetFiles(files, label || files.length + ' Dateien'); });
+  const it = [...(e.dataTransfer.items || [])].find(i => i.kind === 'file');
+  const hp = FSA && it && it.getAsFileSystemHandle ? it.getAsFileSystemHandle().catch(() => null) : Promise.resolve(null);
+  const fp = filesFromDrop(e.dataTransfer);                 // both read the drop right away, while it is still there
+  hp.then(h => { if (h && h.kind === 'directory') openHandle(h, true); else fp.then(({files, label}) => { if (files.length) rvSetFiles(files, label || files.length + ' Dateien'); }); });
 });
 
 /* ================= Synchronisierung über GitHub (privates Daten-Repository) ================= */
@@ -2193,10 +2288,11 @@ function mergeGame(a, b){
   const [n, o] = a.updated >= b.updated ? [a, b] : [b, a];
   const xs = [...new Set([...(o.xs || []), ...(n.xs || [])])].slice(-500), gone = new Set(xs), byId = new Map();
   for (const s of o.shots) if (!gone.has(s.id)) byId.set(s.id, s);
-  for (const s of n.shots) if (!gone.has(s.id)) byId.set(s.id, s);
+  for (const s of n.shots) if (!gone.has(s.id)){ const old = byId.get(s.id); byId.set(s.id, old && old.clip && !s.clip ? Object.assign({}, s, {clip: old.clip}) : s); }   // a clip chosen on one device is kept
   const m = clone(n);
   m.shots = [...byId.values()].sort((x, y) => x.t - y.t);
   m.xs = xs; m.roster = [...new Set([...o.roster, ...n.roster])].sort((x, y) => x - y);
+  m.cx = [...new Set([...(o.cx || []), ...(n.cx || [])])];
   m.players = Object.assign({}, o.players || {}, n.players || {});
   return normGame(m);
 }
