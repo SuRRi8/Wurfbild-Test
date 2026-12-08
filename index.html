@@ -14,14 +14,14 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<link rel="stylesheet" href="fonts/fonts.css?v=1.5.0-test">
+<link rel="stylesheet" href="fonts/fonts.css?v=1.5.0-test.2">
 <style>
 :root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif}
 img{max-width:100%}
 [hidden]{display:none!important}
 </style>
-<link rel="stylesheet" href="app.css?v=1.5.0-test">
+<link rel="stylesheet" href="app.css?v=1.5.0-test.2">
 </head>
 <body>
 <div class="app" id="app">
@@ -33,7 +33,7 @@ img{max-width:100%}
 <div class="alerts" id="alerts" aria-live="assertive"></div>
 <input type="file" id="restore-file" accept=".json,application/json" hidden>
 <noscript><p style="padding:24px">Die App braucht JavaScript.</p></noscript>
-<script src="app.js?v=1.5.0-test"></script>
+<script src="app.js?v=1.5.0-test.2"></script>
 <script>
 if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 </script>
