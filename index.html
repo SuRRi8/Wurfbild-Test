@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Handball Scoring App TEST</title>
+<meta name="description" content="Torwart-Statistik: Würfe aufs Tor nach Abwurfposition, Werferin und Torzone erfassen und auswerten.">
+<meta name="theme-color" content="#e8edf0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0c1418" media="(prefers-color-scheme: dark)">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="HB Scoring">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="fonts/fonts.css?v=1.5.0-test">
+<style>
+:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif}
+img{max-width:100%}
+[hidden]{display:none!important}
+</style>
+<link rel="stylesheet" href="app.css?v=1.5.0-test">
+</head>
+<body>
+<div class="app" id="app">
+  <header class="bar" id="bar"></header>
+  <main id="main"></main>
+</div>
+<div class="sheet-wrap" id="sheet" hidden></div>
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+<div class="alerts" id="alerts" aria-live="assertive"></div>
+<input type="file" id="restore-file" accept=".json,application/json" hidden>
+<noscript><p style="padding:24px">Die App braucht JavaScript.</p></noscript>
+<script src="app.js?v=1.5.0-test"></script>
+<script>
+if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+</script>
+</body>
+</html>
