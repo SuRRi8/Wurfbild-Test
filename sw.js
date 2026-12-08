@@ -1,12 +1,12 @@
-/* Handball Scoring App 1.5.0-test.2: offline support. Raise VERSION with every update. */
-const VERSION = '1.5.0-test.2';
+/* Handball Scoring App 1.5.1-test: offline support. Raise VERSION with every update. */
+const VERSION = '1.5.1-test';
 const CACHE = 'hb-test-' + VERSION;
 const ASSETS = [
   "./",
   "./index.html",
-  "./app.css?v=1.5.0-test.2",
-  "./app.js?v=1.5.0-test.2",
-  "./fonts/fonts.css?v=1.5.0-test.2",
+  "./app.css?v=1.5.1-test",
+  "./app.js?v=1.5.1-test",
+  "./fonts/fonts.css?v=1.5.1-test",
   "./manifest.webmanifest",
   "./icons/icon.svg",
   "./icons/apple-touch-icon.png",

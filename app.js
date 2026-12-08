@@ -1,4 +1,4 @@
-/* Handball Scoring App 1.5.0-test.2 */
+/* Handball Scoring App 1.5.1-test */
 (function(){
 'use strict';
 
@@ -8,7 +8,7 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp
 const clone = o => JSON.parse(JSON.stringify(o));
 const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const PCT = ' %';
-const APP_VERSION = '1.5.0-test.2';
+const APP_VERSION = '1.5.1-test';
 // Inside claude.ai the viewer provides cloud storage; as a stand-alone web app everything stays on the device.
 const IN_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
 const LOCAL_STATE = IN_CLAUDE ? 'local' : 'device';
@@ -1470,7 +1470,8 @@ function importBackup(obj){
     const newer = st.updated > S.settings.updated, map = new Map(S.settings.keepers.map(k => [k.id, k]));
     let changed = false;
     for (const k of st.keepers) if (!map.has(k.id) || (newer && JSON.stringify(map.get(k.id)) !== JSON.stringify(k))){ map.set(k.id, k); changed = true; }
-    if (changed){ S.settings = {keepers:[...map.values()], updated: Math.max(st.updated, S.settings.updated, 1)}; lsSet(K.settings, S.settings); queueRemote('config/team', () => clone(S.settings)); }
+    if (newer && JSON.stringify(st.alerts) !== JSON.stringify(S.settings.alerts)) changed = true;
+    if (changed){ S.settings = {keepers:[...map.values()], alerts: normAlerts(newer ? st.alerts : S.settings.alerts), updated: Math.max(st.updated, S.settings.updated, 1)}; lsSet(K.settings, S.settings); queueRemote('config/team', () => clone(S.settings)); }
   }
   persistLocal();
   if (!cur()) ensureCurrent();
